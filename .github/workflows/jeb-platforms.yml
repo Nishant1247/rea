@@ -54,3 +54,25 @@ jobs:
       - run: npm run build:cached
       - run: npm run typecheck
       - run: npm run test:focused -- src/jeb/JebProvider.test.ts src/jeb/JebMcpConnection.test.ts src/jeb/JebMcpEndpoint.test.ts src/application/jeb/JebAnalysisService.test.ts src/application/ProviderOperationExecution.test.ts tests/boundary/cli/jebCli.test.ts tests/boundary/cli/jebInputDiagnostics.test.ts tests/boundary/mcp/jebMcp.test.ts tests/boundary/providers/jeb/failureEnvelopes.test.ts tests/boundary/providers/jebFixtureCompletion.test.ts tests/boundary/providers/jebMcpCatalog.test.ts tests/boundary/providers/jebMcpCleanup.test.ts tests/boundary/providers/jebMcpConnection.test.ts tests/boundary/providers/jebMcpReplies.test.ts tests/boundary/providers/jebMcpTimeout.test.ts tests/boundary/process/jebVerifier.test.ts tests/boundary/process/providerVerifierCleanup.test.ts
+
+  windows-baseline:
+    needs: windows-controls
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 484fc55844fbd55800689c5faf757d299f0a4664
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          package-manager-cache: false
+          node-version-file: .nvmrc
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows-native-controls
+          path: native/windows/build/
+      - run: npm run build:cached
+      - run: npm run test:focused -- tests/boundary/process/jebVerifier.test.ts
