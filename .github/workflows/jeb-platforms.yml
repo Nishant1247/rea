@@ -1,0 +1,59 @@
+name: JEB platform tests
+
+on:
+  push:
+    branches: [ci/jeb-code-items-platforms]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-controls:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 30
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          package-manager-cache: false
+          node-version-file: .nvmrc
+      - run: npm ci
+      - uses: ./.github/actions/windows-cross-compiler
+      - run: npm run build:windows-native
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-native-controls
+          path: native/windows/build/
+          if-no-files-found: error
+
+  test:
+    needs: windows-controls
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          package-manager-cache: false
+          node-version-file: .nvmrc
+      - run: node -p "process.platform + ' ' + process.arch + ' ' + process.version + ' ' + require('os').release()"
+      - run: npm --version
+      - run: npm ci
+      - if: runner.os == 'Windows'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-native-controls
+          path: native/windows/build/
+      - if: runner.os == 'Windows'
+        run: npm run verify:windows-native:artifact
+      - run: npm run build:cached
+      - run: npm run typecheck
+      - run: npm run test:focused -- src/jeb/JebProvider.test.ts src/jeb/JebMcpConnection.test.ts src/jeb/JebMcpEndpoint.test.ts src/application/jeb/JebAnalysisService.test.ts src/application/ProviderOperationExecution.test.ts tests/boundary/cli/jebCli.test.ts tests/boundary/cli/jebInputDiagnostics.test.ts tests/boundary/mcp/jebMcp.test.ts tests/boundary/providers/jeb/failureEnvelopes.test.ts tests/boundary/providers/jebFixtureCompletion.test.ts tests/boundary/providers/jebMcpCatalog.test.ts tests/boundary/providers/jebMcpCleanup.test.ts tests/boundary/providers/jebMcpConnection.test.ts tests/boundary/providers/jebMcpReplies.test.ts tests/boundary/providers/jebMcpTimeout.test.ts tests/boundary/process/jebVerifier.test.ts tests/boundary/process/providerVerifierCleanup.test.ts

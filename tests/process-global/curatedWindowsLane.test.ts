@@ -20,28 +20,85 @@ const PORTABLE_PACKAGE_TESTS = [
   "tests/process-global/curatedWindowsLane.test.ts",
 ];
 const WORKFLOW = join(".github", "workflows", "ci.yml");
+const JEB_WORKFLOW = join(".github", "workflows", "jeb-platforms.yml");
 
 const workflowSchema = z.object({
   jobs: z.record(
     z.string(),
     z.object({
+      needs: z.array(z.string()).or(z.string()).optional(),
       strategy: z.unknown().optional(),
       steps: z
         .array(
           z.object({
             id: z.string().optional(),
             name: z.string().optional(),
+            uses: z.string().optional(),
             env: z
               .object({ REA_CI_WINDOWS_CURATED: z.string().optional() })
               .optional(),
             if: z.unknown().optional(),
             run: z.string().optional(),
-            with: z.object({ name: z.string().optional() }).optional(),
+            with: z
+              .object({
+                name: z.string().optional(),
+                path: z.string().optional(),
+                "if-no-files-found": z.string().optional(),
+              })
+              .optional(),
           }),
         )
         .optional(),
     }),
   ),
+});
+
+describe("JEB platform test workflow", () => {
+  it("builds and provides the matching Windows native controls before testing", async () => {
+    const workflow = workflowSchema.parse(
+      parse(await readFile(JEB_WORKFLOW, "utf8")),
+    );
+    const producer = workflow.jobs["windows-controls"];
+    const producerSteps = producer?.steps ?? [];
+    const compiler = producerSteps.findIndex(
+      (step) => step.uses === "./.github/actions/windows-cross-compiler",
+    );
+    const buildArtifact = producerSteps.findIndex(
+      (step) => step.run === "npm run build:windows-native",
+    );
+    const upload = producerSteps.findIndex(
+      (step) => step.with?.name === "windows-native-controls",
+    );
+    const test = workflow.jobs.test;
+    const testSteps = test?.steps ?? [];
+    const download = testSteps.findIndex(
+      (step) => step.with?.name === "windows-native-controls",
+    );
+    const verify = testSteps.findIndex(
+      (step) => step.run === "npm run verify:windows-native:artifact",
+    );
+    const build = testSteps.findIndex(
+      (step) => step.run === "npm run build:cached",
+    );
+
+    expect(compiler).toBeGreaterThanOrEqual(0);
+    expect(buildArtifact).toBeGreaterThan(compiler);
+    expect(upload).toBeGreaterThan(buildArtifact);
+    expect(producerSteps[upload]?.uses).toMatch(/^actions\/upload-artifact@/u);
+    expect(producerSteps[upload]?.with).toMatchObject({
+      name: "windows-native-controls",
+      path: "native/windows/build/",
+      "if-no-files-found": "error",
+    });
+    expect(test?.needs).toBe("windows-controls");
+    expect(download).toBeGreaterThanOrEqual(0);
+    expect(testSteps[download]?.if).toBe("runner.os == 'Windows'");
+    expect(testSteps[download]?.uses).toMatch(/^actions\/download-artifact@/u);
+    expect(testSteps[download]?.with?.path).toBe("native/windows/build/");
+    expect(verify).toBeGreaterThan(download);
+    expect(testSteps[verify]?.if).toBe("runner.os == 'Windows'");
+    expect(build).toBeGreaterThan(verify);
+  });
 });
 
 const explicitPaths = async (
