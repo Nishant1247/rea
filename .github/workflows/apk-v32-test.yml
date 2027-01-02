@@ -1,0 +1,57 @@
+name: APK v3.2 issue test
+on:
+  push:
+    branches: [ci/apk-v32-test]
+permissions:
+  contents: read
+jobs:
+  before-and-after:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      WORK: ${{ github.workspace }}/apks
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: after
+          ref: feat/apk-signature-v32
+      - uses: actions/checkout@v4
+        with:
+          path: before
+          repository: morluto/rea
+          ref: ec47190da03da0f7022cb23c2f8bcf3c95c120a9
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          sparse-checkout: .github/apk-v32
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.24.0
+      - name: Install Android build tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "build-tools;36.1.0" "platforms;android-37.0" > /dev/null
+      - name: Sign test APKs
+        run: bash harness/.github/apk-v32/run.sh
+      - name: Build main
+        run: cd before && npm ci --include=dev && npm run build:cached
+      - name: Issue reproduces on main
+        run: python3 -I harness/.github/apk-v32/check.py before before
+      - name: Build PR branch
+        run: cd after && npm ci --include=dev && npm run build:cached
+      - name: Issue is fixed on the PR branch
+        run: python3 -I harness/.github/apk-v32/check.py after after
+      - name: APK signature and analysis view tests
+        run: |
+          cd after
+          npm run test:focused -- $( (ls src/apkSignature/*.test.ts src/domain/apkSignature/*.test.ts src/domain/analysisView/*.test.ts; grep -rliE "apk.?signature" tests --include=*.test.ts) | sort -u)
+      - name: Type check and lint
+        run: cd after && npm run typecheck && npm run lint
+      - name: Repository APK signature lane
+        # The repository lane reads apksigner 36.1.0 output; 37.0.0 prints it differently, on main too.
+        run: |
+          find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 ! -name 36.1.0 -exec rm -rf {} +
+          cd after && npm run verify:apk-signature
